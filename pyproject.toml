@@ -30,22 +30,28 @@ dev = ['numpy', 'pandas', 'matplotlib', 'fastcore>=2.2.34']
 Repository = "https://github.com/AnswerDotAI/safepyrun"
 Documentation = "https://AnswerDotAI.github.io/safepyrun/"
 
-[project.entry-points.nbdev]
-safepyrun = "safepyrun._modidx:d"
 
+[project.entry-points.fastship]
+safepyrun = "safepyrun._modidx:d"
 [tool.setuptools.dynamic]
 version = {attr = "safepyrun.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["safepyrun"]
 
+[tool.fastship]
+to-meta = ["export"]
+allowed-metadata-keys = ['solveit']
+allowed-cell-metadata-keys = ['solveit_ai']
+math = "dollars"
+title = "safepyrun"
+site-url = "https://AnswerDotAI.github.io/safepyrun"
+description = "Safe(ish) running of python code"
+open-graph = true
+twitter-card = true
+toc = true
 [project.scripts]
 safepyrun = "safepyrun.core:cli"
-
-[tool.nbdev]
-to_meta = ["export"]
-allowed_metadata_keys = ['solveit']
-allowed_cell_metadata_keys = ['solveit_ai']
 
 [tool.chkstyle]
 skip_paths = ["_modidx.py"]
