@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.12
+
+### New Features
+
+- Add PythonGuard with policy rollback, register ip.`exec_guard` in IPython extension, require Python 3.12+ ([#77](https://github.com/AnswerDotAI/safepyrun/issues/77))
+
+
 ## 0.2.11
 
 ### New Features
