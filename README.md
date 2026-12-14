@@ -180,7 +180,7 @@ Named registrations and `(name, policy)` tuples on the same call stack are check
 
 Native extension calls need registration with `allow()` unless fastaudit already declares them safe. Audited libraries including numpy, pandas' core, matplotlib, `regex`, and `orjson` use the `fastaudit_safe_native` entry point for this purpose.
 
-[`allow_matplotlib()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_matplotlib) and [`allow_pandas()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_pandas) register save methods with write policies. Their computation is already permitted by the entry point. The helpers check save destinations against `ok_dests`.
+[`allow_matplotlib()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_matplotlib) and [`allow_pandas()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_pandas) register save methods with write policies for those optional packages (install `matplotlib` or `pandas` separately as needed). Their computation is already permitted by the entry point. The helpers check save destinations against `ok_dests`.
 
 ### The `_` suffix export convention
 

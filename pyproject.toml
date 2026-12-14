@@ -7,7 +7,7 @@ name = "safepyrun"
 dynamic = ["version"]
 description = "Safe(ish) running of python code"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 authors = [{name = "Jeremy Howard", email = "github@jhoward.fastmail.fm"}]
 keywords = ['nbdev']
@@ -18,13 +18,11 @@ classifiers = [
 dependencies = [
   "fastaudit>=0.2.10",
   "pyskills>=0.0.31",
-  "fastcore>=1.14.6",
-  "httpx",
-  "matplotlib>=3.10.8",
+  "fastcore>=2.2.34",
 ]
 
 [project.optional-dependencies]
-dev = ['numpy', 'pandas', 'matplotlib', 'fastcore>=2.2.34']
+dev = ['numpy', 'pandas', 'matplotlib', 'httpx']
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/safepyrun"
