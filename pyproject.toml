@@ -4,7 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "safepyrun"
-dynamic = ["version"]
 description = "Safe(ish) running of python code"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,6 +19,7 @@ dependencies = [
   "pyskills>=0.0.31",
   "fastcore>=2.2.34",
 ]
+version = "0.2.13"
 
 [project.optional-dependencies]
 dev = ['numpy', 'pandas', 'matplotlib', 'httpx']
@@ -31,9 +31,6 @@ Documentation = "https://AnswerDotAI.github.io/safepyrun/"
 
 [project.entry-points.fastship]
 safepyrun = "safepyrun._modidx:d"
-[tool.setuptools.dynamic]
-version = {attr = "safepyrun.__version__"}
-
 [tool.setuptools.packages.find]
 include = ["safepyrun"]
 

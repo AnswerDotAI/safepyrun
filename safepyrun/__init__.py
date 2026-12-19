@@ -6,5 +6,4 @@ An audit layer checks side effects. Filesystem writes outside approved directori
 
 It is the Python counterpart to [safecmd](https://github.com/AnswerDotAI/safecmd), which checks bash commands."""
 
-__version__ = "0.2.13"
 from .core import *
