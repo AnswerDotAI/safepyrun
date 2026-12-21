@@ -110,35 +110,31 @@ def _ctx_check(v, name, obj, a, kw, data):
     return None if ... in v else False
 
 # %% #396f7992
-def _call_allowed(c, data):
-    pytools = data['pytools']
+def _registrations(c, pytools, full):
     mod = sys.modules.get(c.module)
-    qn,nm = c.qualname,getattr(c.fn, '__name__', None) or (c.qualname or '').rsplit('.', 1)[-1]
-    if not nm: return False
-    full = c.name or (f'{c.module}.{qn}' if c.module and qn else nm)
+    if mod in pytools: yield pytools[mod], None
+    for key in _prefix_keys(full):
+        if key in pytools: yield pytools[key], None
+
+    if not mod or '.' not in (c.qualname or ''): return
+    cls = getattr(mod, c.qualname.rsplit('.', 1)[0], None)
+    if not isinstance(cls, type): return
+    obj = c.args[0] if c.args and isinstance(c.args[0], cls) else None
+    classes = cls.__mro__
+    if obj is not None:
+        rules = next((v for k,v in pytools.items() if k is obj), None)
+        if rules is not None: yield rules, obj
+        classes = dict.fromkeys(type(obj).__mro__ + classes)
+    for typ in classes:
+        if typ in pytools: yield pytools[typ], obj
+
+def _call_allowed(c, data):
+    name = getattr(c.fn, '__name__', None) or (c.qualname or '').rsplit('.', 1)[-1]
+    if not name: return False
     soft = False
-
-    if mod in pytools:
-        if (res := _ctx_check(pytools[mod], nm, None, c.args, c.kwargs, data)): return True
+    for rules, obj in _registrations(c, data['pytools'], c.name or name):
+        if (res := _ctx_check(rules, name, obj, c.args, c.kwargs, data)): return True
         if res is None: soft = True
-
-    for k in _prefix_keys(full):
-        if k in pytools:
-            if (res := _ctx_check(pytools[k], nm, None, c.args, c.kwargs, data)): return True
-            if res is None: soft = True
-
-    if mod and '.' in qn:
-        cls = getattr(mod, qn.rsplit('.', 1)[0], None)
-        obj = c.args[0] if cls and c.args and isinstance(c.args[0], cls) else None
-        obj_pytools = next((v for k,v in pytools.items() if k is obj), None) if obj is not None else None
-        if obj_pytools is not None:
-            if (res := _ctx_check(obj_pytools, nm, obj, c.args, c.kwargs, data)): return True
-            if res is None: soft = True
-        typs = L(type(obj).__mro__ if obj is not None else ()) + L([cls]) + L(getattr(cls, '__mro__', ()))
-        for o in typs.unique():
-            if o in pytools:
-                if (res := _ctx_check(pytools[o], nm, obj, c.args, c.kwargs, data)): return True
-                if res is None: soft = True
     return None if soft else False
 
 # %% #a58be55e
@@ -162,9 +158,9 @@ class CallInfo:
 
 def _native_call(name):
     "CallInfo for native callee dotted `name`, split into module/qualname via `sys.modules`"
-    parts = name.split('.')
-    for i in range(len(parts)-1, 0, -1):
-        if '.'.join(parts[:i]) in sys.modules: return CallInfo(module='.'.join(parts[:i]), qualname='.'.join(parts[i:]), name=name, source='native')
+    mod = name
+    while mod := mod.rpartition('.')[0]:
+        if mod in sys.modules: return CallInfo(module=mod, qualname=name[len(mod)+1:], name=name, source='native')
     return CallInfo(qualname=name, name=name, source='native')
 
 class DenyInfo:
@@ -212,21 +208,19 @@ srcfn.i=0
 _builtins = dict(builtins.__dict__)
 _noexport = {'py', 'allow'}  # host-injected helpers must not be shadowed back into user globals
 
-async def __run_python(code:str, g=None, ok_dests=None):
-    _rp_globals.set(g)
+async def _run_python(code, tree, g):
     rg = g | dict(__builtins__=_builtins | dict(input=builtins.input), __name__='<python>')
     loc = {}
     async def run(src, is_exec=True):
         comp = compile(src, srcfn(src), 'exec' if is_exec else 'eval', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
         r = eval(comp, rg, loc)
         return (await r) if inspect.isawaitable(r) else r
-    tree = ast.parse(code)
     warnings.filterwarnings('ignore', category=SyntaxWarning)
     res = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         last = tree.body.pop()
-        if tree.body: await run(ast.unparse(ast.Module(tree.body, [])))
-        res = await run(ast.unparse(ast.Expression(last.value)), False)
+        if tree.body: await run(ast.unparse(tree))
+        res = await run(ast.unparse(last.value), False)
     else: await run(code)
     g.update({k:v for k,v in loc.items() if k not in _noexport})
     return res
@@ -331,12 +325,6 @@ class PythonGuard:
                 _restore_policy(*snap)
                 raise PermissionError("sandbox policy changed during execution")
 
-# %% #a183eb50
-async def _run_python(code:str, g=None, ok_dests=(), pre_deny=None, yolo=False, guard=None, tree=None, **kwargs):
-    _rp_globals.set(g)
-    if guard is None: guard = PythonGuard(ok_dests=ok_dests, pre_deny=pre_deny, yolo=yolo, **kwargs)
-    with guard(tree): return await __run_python(code=code, g=g, ok_dests=guard.ok_dests)
-
 # %% #5447b52c
 def _find_perm_err(e):
     "Walk the exception chain looking for a PermissionError"
@@ -369,9 +357,9 @@ class RunPython:
             try: ip = get_ipython()
             except NameError: ip = None
             if ip: code = ip.transform_cell(code)
-            try: tree = None if self.guard.yolo else ast.parse(code)
-            except SyntaxError: tree = None
-            return await _run_python(code, g=self.g, guard=self.guard, tree=tree)
+            tree = ast.parse(code)
+            _rp_globals.set(self.g)
+            with self.guard(tree): return await _run_python(code, tree, self.g)
         except Exception as e:
             e = _find_perm_err(e)
             tb = e.__traceback__

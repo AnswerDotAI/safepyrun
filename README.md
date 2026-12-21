@@ -32,7 +32,7 @@ On Python 3.12 and newer, fastaudit also uses `sys.monitoring` to check calls in
 
 safepyrun supplies the policy callback. It checks the call stack and fastaudit's record of active async calls for a callable registered with `allow()`. An approved call permits the operation. Otherwise the code gets a `PermissionError`.
 
-An AST check also applies to submitted code. It disallows imports such as `socket` and `importlib`, `def` and `class` statements, and calls to `exec`, `eval`, or `compile`.
+By default [`RunPython`](https://AnswerDotAI.github.io/safepyrun/core.html#runpython) rejects imports of `socket`, `importlib`, `safepyrun` and `fastaudit`, and direct calls to `exec`, `eval` and `compile`. Use `RunPython(ban_defs=True)` to reject function and class definitions too.
 
 In-process sandboxing does not protect against a determined adversary. safepyrun is intended for an LLM acting as a well-meaning but occasionally clumsy collaborator. A hallucinated cleanup step or a misunderstood request can cause damage without any deliberate escape attempt. This is the same "safe-ish" approach used in [safecmd](https://github.com/AnswerDotAI/safecmd) for bash.
 
@@ -46,7 +46,7 @@ from pyskills import *
 import subprocess, httpx
 ```
 
-Create the sandbox with `python = RunPython()`. Call it with a string of Python code and await the result. It returns the last expression and captures printed output separately. Errors are caught and reported to the caller.
+Create a runner with `python = RunPython()`. Await `python(code)` to get the value of the last expression. Exceptions propagate to the caller.
 
 ```python
 python = RunPython()
@@ -60,7 +60,7 @@ await python('1+1')
 2
 ```
 
-Code can print output and return a value in the same call. Printed output appears in `stdout`. The last expression becomes `result`:
+Printed output goes to stdout. The last expression supplies the return value:
 
 ```python
 await python('print("hello"); 1+1')
@@ -71,7 +71,7 @@ hello
 2
 ```
 
-Modules can be imported. stderr is also captured:
+Imported modules can also write to stderr:
 
 ```python
 await python('''
@@ -98,8 +98,6 @@ await python('import re; re.findall(r"\\d+", "there are 3 cats and 10 dogs")')
 ```
 
 Text processing, math, data structures, iteration, functional tools, dates, encoding, serialization, and introspection are available. Read-only filesystem access is also allowed.
-
-The AST pre-check still applies. Submitted code cannot import `socket`, `importlib`, or safepyrun itself. It cannot define functions or classes, or call `exec`, `eval`, or `compile`.
 
 ### The `allow()` function
 
@@ -182,11 +180,9 @@ Native extension calls need registration with `allow()` unless fastaudit already
 
 [`allow_matplotlib()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_matplotlib) and [`allow_pandas()`](https://AnswerDotAI.github.io/safepyrun/core.html#allow_pandas) register save methods with write policies for those optional packages (install `matplotlib` or `pandas` separately as needed). Their computation is already permitted by the entry point. The helpers check save destinations against `ok_dests`.
 
-### The `_` suffix export convention
+### Sharing variables across calls
 
-Symbols created in the sandbox are exported to the caller's namespace by default. An existing name is not replaced when the new value is callable or a module.
-
-Names ending with `_` force export even when they shadow an existing name. This rule excludes names that also start with `_`:
+After a successful call, [`RunPython`](https://AnswerDotAI.github.io/safepyrun/core.html#runpython) copies local bindings to the caller's namespace, except for the host helpers `py` and `allow`. Existing names can be overwritten. A trailing `_` has no special meaning:
 
 ```python
 await python('result_ = [x**2 for x in range(5)]')
@@ -210,8 +206,6 @@ counts_
 ```output
 {'a': 1, 'b': 2}
 ```
-
-Exported variables let an LLM tool loop accumulate results across calls. The `_` suffix is needed only to override the shadowing restriction for an existing callable or module.
 
 ### Async support
 
@@ -404,7 +398,7 @@ The arguments to `__call__` are:
 
 - `obj`: the object on which the method was called, such as a `Path`.
 - `args` and `kwargs`: the method's arguments.
-- `ok_dests`: the permitted directory prefixes.
+- `data`: the policy dictionary. `data['ok_dests']` contains the permitted directory prefixes.
 
 Call `chk_dest` to check the directory before applying the extension restriction:
 
@@ -412,15 +406,16 @@ Call `chk_dest` to check the directory before applying the extension restriction
 class ExtWritePolicy(AllowPolicy):
     "Only allow writes to paths with specified extensions"
     def __init__(self, exts): self.exts = set(exts)
-    def __call__(self, obj, args, kwargs, ok_dests):
-        chk_dest(obj, ok_dests)
-        if Path(str(obj)).suffix not in self.exts: raise PermissionError(f"{Path(str(obj)).suffix!r} not allowed")
+    def __call__(self, obj, args, kwargs, data):
+        chk_dest(obj, data['ok_dests'])
+        if obj.suffix not in self.exts: raise PermissionError(f"{obj.suffix!r} not allowed")
 ```
 
 ```python
 ep = ExtWritePolicy(['.csv', '.json'])
-ep(Path('/tmp/data.csv'), [], {}, ['/tmp'])
-try: ep(Path('/tmp/script.sh'), [], {}, ['/tmp'])
+data = dict(ok_dests=['/tmp'])
+ep(Path('/tmp/data.csv'), [], {}, data)
+try: ep(Path('/tmp/script.sh'), [], {}, data)
 except PermissionError: print("ExtWritePolicy correctly blocked .sh")
 ```
 
@@ -438,7 +433,7 @@ allow({Path: [('write_text', ExtWritePolicy(['.csv', '.json', '.txt']))]})
 
 safepyrun loads `{xdg_config_home}/safepyrun/config.py` at import time. If the file is missing, it creates one containing `default_ok_dests = ['.', '/tmp']`. It never overwrites an existing config. Use this file to choose write defaults and extend allowlists without modifying the package.
 
-The file runs with `safepyrun.core` globals available. These include `allow`, `allow_write_types`, `AllowPolicy`, `PathWritePolicy`, `PosAllowPolicy`, and `OpenWritePolicy`. Standard-library modules already imported by safepyrun are also available.
+The config can call `allow` and [`set_data`](https://AnswerDotAI.github.io/safepyrun/core.html#set_data) and use `AllowPolicy`, `PathWritePolicy`, `PosAllowPolicy` and `OpenWritePolicy` without importing them. It also has access to the standard library modules imported by `safepyrun.core`.
 
 The default path is `~/.config/safepyrun/config.py` on Linux and macOS. Set `XDG_CONFIG_HOME` to use another config directory. For example:
 
@@ -448,7 +443,7 @@ import pandas
 # Add pandas tools
 allow({pandas.DataFrame: ['head', 'describe', 'info', 'shape']})
 
-# Allow pandas to write CSV to ~/data
+# Check CSV destinations against your configured write roots
 allow({pandas.DataFrame: [('to_csv', PosAllowPolicy(0, 'path_or_buf'))]})
 ```
 
