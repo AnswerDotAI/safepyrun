@@ -74,17 +74,14 @@ def on_call(caller, callee, fn, code, off, data, calls):
 
 # %% #2af8b7f2
 def frame_args(fr, obj=None):
-    "Introspection helper used before audit denies an op; check whether it happened inside an approved call"
-    c = fr.f_code
-    n,nkw = c.co_argcount,c.co_kwonlyargcount
-    args = [fr.f_locals[o] for o in c.co_varnames[:n] if o in fr.f_locals]
-    if obj is not None and args and args[0] is obj: args = args[1:]
-    kw = {o:fr.f_locals[o] for o in c.co_varnames[n:n+nkw] if o in fr.f_locals}
-    i = n+nkw
-    if c.co_flags & inspect.CO_VARARGS:
-        args += list(fr.f_locals.get(c.co_varnames[i], ()))
-        i += 1
-    if c.co_flags & inspect.CO_VARKEYWORDS: kw.update(fr.f_locals.get(c.co_varnames[i], {}))
+    "Recover positional and keyword arguments from a live frame for audit policies, omitting the receiver when it is `obj`."
+    names,varargs,varkw,loc = inspect.getargvalues(fr)
+    n = fr.f_code.co_argcount
+    args = [loc[k] for k in names[:n] if k in loc]
+    if obj is not None and args and args[0] is obj: args.pop(0)
+    kw = {k:loc[k] for k in names[n:] if k in loc}
+    if varargs: args.extend(loc.get(varargs, ()))
+    if varkw: kw.update(loc.get(varkw, {}))
     return args,kw
 
 # %% #511c9b15
