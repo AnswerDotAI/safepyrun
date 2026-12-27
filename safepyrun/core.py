@@ -19,6 +19,7 @@ from pyskills import *
 from pyskills import __pytools__
 
 from inspect import currentframe
+from types import MappingProxyType
 from contextvars import ContextVar
 from contextlib import contextmanager, nullcontext
 
@@ -52,7 +53,7 @@ mon_disable_policy = dict(callees=set(), callers=set(), pairs=set(), preds=(),
     callee_prefixes=(), callee_suffixes=('.dumps','.loads'), caller_prefixes=(), caller_suffixes=())
 
 def freeze_mon_policy(p):
-    "Freeze monitoring policy for one run"
+    "Snapshot the collections used by the native call monitor"
     return dict(callees=frozenset(p.get('callees', ())), callers=frozenset(p.get('callers', ())),
         pairs=frozenset(p.get('pairs', ())), preds=tuple(p.get('preds', ())),
         callee_prefixes=tuple(p.get('callee_prefixes', ())), callee_suffixes=tuple(p.get('callee_suffixes', ())),
@@ -222,39 +223,20 @@ async def _run_python(code, tree, g):
 allow_imports = {'PIL'}
 
 # %% #86d2fe4c
-_data_defaults = {}
+_data_defaults = MappingProxyType({})
 
-def set_data(**kw):
-    "Set default entries for the per-run policy `data` dict; per-`RunPython` kwargs win"
-    sys.audit('safepyrun.set_data', kw)
-    _data_defaults.update(kw)
+def set_data(**kwargs):
+    "Update policy defaults for future guards. Constructor arguments take precedence."
+    global _data_defaults
+    sys.audit('safepyrun.set_data', kwargs)
+    _data_defaults = _freeze(_data_defaults | kwargs)
 
 # %% #7ccc8d88
 def _freeze(o):
-    "Hashable snapshot of a policy value, for fingerprinting"
+    if isinstance(o, (dict,MappingProxyType)): return MappingProxyType({k:_freeze(v) for k,v in o.items()})
     if isinstance(o, (set,frozenset)): return frozenset(map(_freeze, o))
     if isinstance(o, (list,tuple)): return tuple(map(_freeze, o))
-    if isinstance(o, dict): return frozenset((k,_freeze(v)) for k,v in o.items())
-    try:
-        hash(o)
-        return o
-    except TypeError: return id(o)
-
-def _live_policy():
-    "Frozen fingerprint of mutable host policy that AI code must not change mid-call."
-    return (frozenset(allow_imports), freeze_mon_policy(mon_disable_policy),
-        _freeze(_data_defaults))
-
-def _snap(o):
-    if isinstance(o, set): return set(o)
-    if isinstance(o, list): return [_snap(x) for x in o]
-    if isinstance(o, dict): return {k: _snap(v) for k, v in o.items()}
     return o
-
-def _restore_policy(ai, mon_p, data_d):
-    allow_imports.clear(); allow_imports.update(ai)
-    mon_disable_policy.clear(); mon_disable_policy.update(mon_p)
-    _data_defaults.clear(); _data_defaults.update(data_d)
 
 # %% #5d38a1d0
 default_ok_dests = ()
@@ -291,32 +273,20 @@ class PythonGuard:
         **kwargs
     ):
         if ok_dests is UNSET: ok_dests = default_ok_dests
+        ok_dests,ban_imports,kwargs = map(_freeze, (ok_dests,ban_imports,kwargs))
         store_attr(); self.kwargs = kwargs
-        self._denyf = partial(before_deny, pre_deny=pre_deny)
-        self._policy = self._cm = None
-        if not yolo: self._refresh()
-
-    def _refresh(self):
-        self._policy = _live_policy()
-        data = _data_defaults | dict(pytools=__pytools__, ok_dests=self.ok_dests, mon_policy=freeze_mon_policy(mon_disable_policy)) | self.kwargs
-        self._cm = mk_audit(self.ok_dests, before_deny=self._denyf, data=data,
-            allow_imports=frozenset(allow_imports), on_call=on_call if self.monitor_calls else None,
-            tool_id=self.tool_id, monitor_calls=self.monitor_calls)
+        if yolo: return
+        data = _data_defaults | dict(pytools=__pytools__, ok_dests=ok_dests, mon_policy=mon_disable_policy) | kwargs
+        self._cm = mk_audit(ok_dests, before_deny=partial(before_deny, pre_deny=pre_deny), data=MappingProxyType(data),
+            allow_imports=allow_imports, on_call=on_call if monitor_calls else None,
+            tool_id=tool_id, monitor_calls=monitor_calls)
 
     @contextmanager
     def __call__(self, tree:ast.AST|None=None):
-        "Validate `tree` (if given), then enter the audit context and verify live policy stays unchanged."
+        "Validate `tree` (if given), then enter the guard's audit context."
         if self.yolo: return (yield)
         if tree is not None: _check_user_code(tree, ban_imports=self.ban_imports, ban_defs=self.ban_defs)
-        snap = (set(allow_imports), _snap(mon_disable_policy), _snap(_data_defaults))
-        policy = _live_policy()
-        if policy != self._policy and not audit_state()['active']: self._refresh()
-        try:
-            with self._cm(): yield
-        finally:
-            if _live_policy() != policy:
-                _restore_policy(*snap)
-                raise PermissionError("sandbox policy changed during execution")
+        with self._cm(): yield
 
 # %% #5447b52c
 def _find_perm_err(e):
@@ -388,6 +358,8 @@ if _cfg_py.exists():
     _cfg_ns = {k:v for k,v in globals().items() if not k.startswith('_')}
     exec(_cfg_py.read_text(), _cfg_ns)
     if 'default_ok_dests' in _cfg_ns: globals()['default_ok_dests'] = _cfg_ns['default_ok_dests']
+allow_imports,default_ok_dests = map(_freeze, (allow_imports,default_ok_dests))
+mon_disable_policy = MappingProxyType(freeze_mon_policy(mon_disable_policy))
 
 # %% #e88a1ff9
 allow(patch);
