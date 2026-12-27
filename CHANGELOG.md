@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.13
+
+### Breaking Changes
+
+- Fix each guard's policy at construction ([#78](https://github.com/AnswerDotAI/safepyrun/pull/78)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.12
 
 ### New Features
