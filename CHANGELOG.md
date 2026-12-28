@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.14
+
+### Bug Fixes
+
+- Match native call permissions against the reported module and qualified name ([#79](https://github.com/AnswerDotAI/safepyrun/pull/79)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.13
 
 ### Breaking Changes
