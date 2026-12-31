@@ -19,7 +19,7 @@ dependencies = [
   "pyskills>=0.0.31",
   "fastcore>=2.3.49",
 ]
-version = "0.2.15"
+version = "0.2.16"
 
 [project.optional-dependencies]
 dev = ['numpy', 'pandas', 'matplotlib', 'httpx']
