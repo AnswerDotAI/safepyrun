@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.15
+
+### Bug Fixes
+
+- Preserve original source and line numbers when executing Python blocks ([#80](https://github.com/AnswerDotAI/safepyrun/pull/80)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.14
 
 ### Bug Fixes
