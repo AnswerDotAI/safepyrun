@@ -17,7 +17,7 @@ classifiers = [
 dependencies = [
   "fastaudit>=0.2.14",
   "pyskills>=0.0.31",
-  "fastcore>=2.2.34",
+  "fastcore>=2.3.49",
 ]
 version = "0.2.15"
 
