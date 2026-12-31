@@ -198,17 +198,10 @@ _noexport = {'py', 'allow'}  # host-injected helpers must not be shadowed back i
 async def _run_python(code, tree, g):
     rg = g | dict(__builtins__=_builtins | dict(input=builtins.input), __name__='<python>')
     loc = {}
-    async def run(src, is_exec=True):
-        comp = compile(src, srcfn(src), 'exec' if is_exec else 'eval', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-        r = eval(comp, rg, loc)
-        return (await r) if inspect.isawaitable(r) else r
     warnings.filterwarnings('ignore', category=SyntaxWarning)
-    res = None
-    if tree.body and isinstance(tree.body[-1], ast.Expr):
-        last = tree.body.pop()
-        if tree.body: await run(ast.unparse(tree))
-        res = await run(ast.unparse(last.value), False)
-    else: await run(code)
+    compiler = partial(compile, flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+    run = compile_exec_eval(tree, compiler, srcfn(code))
+    res = await maybe_await(run(rg, loc))
     g.update({k:v for k,v in loc.items() if k not in _noexport})
     return res
 
