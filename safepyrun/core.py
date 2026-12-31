@@ -334,11 +334,6 @@ def create_python_magic(shell=None, python=None, **kwargs):
         return python(cell)
     shell.register_magic_function(f, 'line_cell', 'py')
 
-# %% #2324abe0
-_path_wp = PathWritePolicy()
-_dst1 = PosAllowPolicy(1, 'dst')
-_rename_wp = PathWritePolicy(target_pos=0, target_kw='target')
-
 # %% #e2c7e67d
 _cfg_py = xdg_config_home() / 'safepyrun' / 'config.py'
 if not _cfg_py.exists():
